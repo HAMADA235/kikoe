@@ -49,6 +49,19 @@ h2{font-size:17px;margin:0 0 10px}
       <div class="status" id="status">停止中</div>
     </div>
   </div>
+  <style>
+  .micbox{margin-top:14px;padding-top:14px;border-top:1px solid var(--line)}
+  .micnow{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+  .micnow b{font-size:15px}
+  #micList{display:grid;gap:8px;margin-top:10px}
+  #micList:empty{display:none}
+  #micList button{min-height:48px;text-align:start;padding:10px 14px;border-radius:12px;border:1px solid var(--line);background:transparent;color:var(--ink);font:500 15px inherit;font-family:inherit;cursor:pointer}
+  #micList button.sel{border-color:var(--acc);box-shadow:inset 0 0 0 1px var(--acc)}
+  </style>
+  <div class="micbox">
+    <div class="micnow"><div><div style="font-size:13px;color:var(--sub)">使うマイク</div><b id="micName">おまかせ</b></div><button class="btn" id="micBtn">マイクを選ぶ</button></div>
+    <div id="micList"></div>
+  </div>
   <p class="warn">必ずイヤホンをつけてから開始してください（スピーカーだとキーンと鳴ります）。最初は音量を小さめにして、少しずつ上げてください。</p>
 </section>
 
@@ -84,8 +97,8 @@ input[type=range]{width:100%;height:44px;accent-color:var(--acc)}
   <p class="hint">切り替えると一度止めて開始し直します。</p>
   <div class="tog"><span>大きな音を抑える</span><input type="checkbox" id="lim"></div>
   <p class="hint">急な物音で耳が痛くならないようにします。</p>
-  <div class="row"><label for="mode">接続モード<output id="modeO"></output></label><input type="range" id="mode" min="0" max="2" step="1"></div>
-  <p class="hint">音がブツブツ途切れるときは、A・B・Cを順番に試してください。いちばん途切れないものを選べばOKです。変えると自動で開始し直します。</p>
+  <div class="row"><label for="mode">接続モード<output id="modeO"></output></label><input type="range" id="mode" min="0" max="4" step="1"></div>
+  <p class="hint">音がブツブツ途切れるときは、A〜Eを順番に試してください。いちばん途切れないものを選べばOKです。変えると自動で開始し直します。</p>
   <div class="row"><label for="lat">途切れにくさ<output id="latO"></output></label><input type="range" id="lat" min="0" max="2" step="1"></div>
   <p class="hint">音が途切れるときは「安定」側へ。少し遅れが増えますが、途切れにくくなります。変えると自動で開始し直します。</p>
   <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">
@@ -119,8 +132,10 @@ try{const last=JSON.parse(localStorage.getItem('kikoe-last'));if(last)s=Object.a
 
 const LAT=[{n:'低遅延',v:'interactive'},{n:'ふつう',v:0.08},{n:'安定',v:'playback'}];
 let lat=2;try{const v=localStorage.getItem('kikoe-lat');if(v!==null)lat=+v}catch(e){}
-const MODES=[{n:'A（安定）',ec:true,sr:false},{n:'B（音質）',ec:false,sr:false},{n:'C（音質・合わせ）',ec:false,sr:true}];
-let mode=0;try{const v=localStorage.getItem('kikoe-mode');if(v!==null)mode=+v}catch(e){}
+const MODES=[{n:'A（安定）',ec:true,sr:false},{n:'B（音質）',ec:false,sr:false},{n:'C（音質・合わせ）',ec:false,sr:true},{n:'D（別ルート）',ec:true,sr:false,el:true},{n:'E（調整なし・確認用）',ec:true,sr:false,raw:true}];
+const au=new Audio();au.playsInline=true;au.setAttribute('playsinline','');
+let mode=0;try{const v=localStorage.getItem('kikoe-mode');if(v!==null)mode=Math.min(4,+v)}catch(e){}
+let micId='';try{micId=localStorage.getItem('kikoe-mic')||''}catch(e){}
 let ctx,stream,src,hpF,lowF,midF,highF,gain,comp,anIn,anOut,raf,running=false;
 
 function drawPresets(){
@@ -152,9 +167,17 @@ function apply(){
 async function start(){
   $('status').textContent='マイクを準備中…';
   try{
-    stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:MODES[mode].ec,autoGainControl:false,noiseSuppression:s.ns}});
+    stream=await navigator.mediaDevices.getUserMedia({audio:{...(micId?{deviceId:{exact:micId}}:{}),echoCancellation:MODES[mode].ec,autoGainControl:false,noiseSuppression:s.ns}});
   }catch(e){
+    if(micId){micId='';try{localStorage.removeItem('kikoe-mic')}catch(_){}return start()}
     $('status').textContent='マイクを使えませんでした。Safariの設定でマイクを許可してください。';return;
+  }
+  if(MODES[mode].raw){
+    au.srcObject=stream;try{await au.play()}catch(e){}
+    listMics();running=true;
+    $('power').classList.add('on');$('power').textContent='停止';$('power').setAttribute('aria-pressed','true');
+    $('status').textContent='動作中（調整なし：音量や音質の設定は効きません）';
+    return;
   }
   const AC=window.AudioContext||window.webkitAudioContext;
   const opt={latencyHint:LAT[lat].v};
@@ -173,7 +196,8 @@ async function start(){
   comp=ctx.createDynamicsCompressor();comp.knee.value=6;comp.attack.value=0.003;comp.release.value=0.15;
   anIn=ctx.createAnalyser();anIn.fftSize=512;anOut=ctx.createAnalyser();anOut.fftSize=512;
   src.connect(anIn);
-  src.connect(hpF);hpF.connect(lowF);lowF.connect(midF);midF.connect(highF);highF.connect(gain);gain.connect(comp);comp.connect(anOut);anOut.connect(ctx.destination);
+  src.connect(hpF);hpF.connect(lowF);lowF.connect(midF);midF.connect(highF);highF.connect(gain);gain.connect(comp);comp.connect(anOut);if(MODES[mode].el){const dest=ctx.createMediaStreamDestination();anOut.connect(dest);au.srcObject=dest.stream;try{await au.play()}catch(e){}}else{anOut.connect(ctx.destination)}
+  listMics();
   running=true;apply();
   $('power').classList.add('on');$('power').textContent='停止';$('power').setAttribute('aria-pressed','true');
   $('status').textContent='動作中';
@@ -182,6 +206,7 @@ async function start(){
 function stop(){
   running=false;cancelAnimationFrame(raf);
   if(stream)stream.getTracks().forEach(t=>t.stop());
+  au.pause();au.srcObject=null;
   if(ctx){ctx.onstatechange=null;ctx.close()}
   ctx=null;stream=null;
   $('power').classList.remove('on');$('power').textContent='開始';$('power').setAttribute('aria-pressed','false');
@@ -189,6 +214,30 @@ function stop(){
 }
 const buf=new Float32Array(512);
 function level(an){an.getFloatTimeDomainData(buf);let m=0;for(const v of buf)m=Math.max(m,Math.abs(v));return Math.min(100,Math.max(0,(20*Math.log10(m+1e-6)+60)/60*100))}
+let micLabels={};
+const escH=t=>String(t).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+async function listMics(){
+  try{
+    const ds=(await navigator.mediaDevices.enumerateDevices()).filter(d=>d.kind==='audioinput');
+    micLabels={};ds.forEach((d,i)=>micLabels[d.deviceId]=d.label||('マイク'+(i+1)));
+    showMicName();
+    return ds;
+  }catch(e){return []}
+}
+function showMicName(){$('micName').textContent=micId?(micLabels[micId]||'選んだマイク'):'おまかせ'}
+function drawMicList(ds){
+  const opts=[{deviceId:'',label:'おまかせ（iPhoneが自動で選ぶ）'}].concat(ds.map((d,i)=>({deviceId:d.deviceId,label:d.label||('マイク'+(i+1))})));
+  $('micList').innerHTML=opts.map(o=>`<button data-id="${escH(o.deviceId)}" class="${o.deviceId===micId?'sel':''}">${escH(o.label)}</button>`).join('');
+}
+async function openMicList(){
+  if($('micList').innerHTML){$('micList').innerHTML='';$('micBtn').textContent='マイクを選ぶ';return}
+  let ds=await listMics();
+  if(!ds.some(d=>d.label)&&!running){
+    try{const t=await navigator.mediaDevices.getUserMedia({audio:true});t.getTracks().forEach(x=>x.stop());ds=await listMics()}
+    catch(e){$('status').textContent='マイクを使えませんでした。Safariの設定でマイクを許可してください。';return}
+  }
+  drawMicList(ds);$('micBtn').textContent='閉じる';
+}
 let mt=0;
 function meter(t){
   if(!running)return;
@@ -207,6 +256,13 @@ $('presets').addEventListener('click',e=>{
 for(const k of['vol','low','mid','high'])$(k).addEventListener('input',e=>{s[k]=+e.target.value;cur='';drawPresets();apply()});
 for(const k of['hp','lim'])$(k).addEventListener('change',e=>{s[k]=e.target.checked;cur='';drawPresets();apply()});
 $('ns').addEventListener('change',e=>{s.ns=e.target.checked;cur='';drawPresets();apply();if(running){stop();start()}});
+$('micBtn').addEventListener('click',openMicList);
+$('micList').addEventListener('click',e=>{
+  const b=e.target.closest('button');if(!b)return;
+  micId=b.dataset.id;try{localStorage.setItem('kikoe-mic',micId)}catch(_){}
+  $('micList').innerHTML='';$('micBtn').textContent='マイクを選ぶ';showMicName();
+  if(running){stop();start()}
+});
 $('mode').addEventListener('change',e=>{mode=+e.target.value;try{localStorage.setItem('kikoe-mode',mode)}catch(e){}syncUI();if(running){stop();start()}});
 $('mode').addEventListener('input',e=>{$('modeO').textContent=MODES[+e.target.value].n});
 $('lat').addEventListener('change',e=>{lat=+e.target.value;try{localStorage.setItem('kikoe-lat',lat)}catch(e){}syncUI();if(running){stop();start()}});
@@ -218,7 +274,7 @@ $('save').addEventListener('click',()=>{
 });
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&running)$('status').textContent='画面が消えると止まることがあります'});
 
-drawPresets();syncUI();
+drawPresets();syncUI();listMics();
 }
 </script>
 </body>
