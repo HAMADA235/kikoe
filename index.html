@@ -84,6 +84,8 @@ input[type=range]{width:100%;height:44px;accent-color:var(--acc)}
   <p class="hint">切り替えると一度止めて開始し直します。</p>
   <div class="tog"><span>大きな音を抑える</span><input type="checkbox" id="lim"></div>
   <p class="hint">急な物音で耳が痛くならないようにします。</p>
+  <div class="row"><label for="mode">接続モード<output id="modeO"></output></label><input type="range" id="mode" min="0" max="2" step="1"></div>
+  <p class="hint">音がブツブツ途切れるときは、A・B・Cを順番に試してください。いちばん途切れないものを選べばOKです。変えると自動で開始し直します。</p>
   <div class="row"><label for="lat">途切れにくさ<output id="latO"></output></label><input type="range" id="lat" min="0" max="2" step="1"></div>
   <p class="hint">音が途切れるときは「安定」側へ。少し遅れが増えますが、途切れにくくなります。変えると自動で開始し直します。</p>
   <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">
@@ -117,6 +119,8 @@ try{const last=JSON.parse(localStorage.getItem('kikoe-last'));if(last)s=Object.a
 
 const LAT=[{n:'低遅延',v:'interactive'},{n:'ふつう',v:0.08},{n:'安定',v:'playback'}];
 let lat=2;try{const v=localStorage.getItem('kikoe-lat');if(v!==null)lat=+v}catch(e){}
+const MODES=[{n:'A（安定）',ec:true,sr:false},{n:'B（音質）',ec:false,sr:false},{n:'C（音質・合わせ）',ec:false,sr:true}];
+let mode=0;try{const v=localStorage.getItem('kikoe-mode');if(v!==null)mode=+v}catch(e){}
 let ctx,stream,src,hpF,lowF,midF,highF,gain,comp,anIn,anOut,raf,running=false;
 
 function drawPresets(){
@@ -126,6 +130,7 @@ function drawPresets(){
 function syncUI(){
   $('vol').value=s.vol;$('low').value=s.low;$('mid').value=s.mid;$('high').value=s.high;
   $('hp').checked=s.hp;$('ns').checked=s.ns;$('lim').checked=s.lim;
+  $('mode').value=mode;$('modeO').textContent=MODES[mode].n;
   $('lat').value=lat;$('latO').textContent=LAT[lat].n;
   $('volO').textContent=s.vol+'%';
   for(const k of['low','mid','high'])$(k+'O').textContent=(s[k]>0?'+':'')+s[k]+' dB';
@@ -147,14 +152,14 @@ function apply(){
 async function start(){
   $('status').textContent='マイクを準備中…';
   try{
-    stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,autoGainControl:false,noiseSuppression:s.ns}});
+    stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:MODES[mode].ec,autoGainControl:false,noiseSuppression:s.ns}});
   }catch(e){
     $('status').textContent='マイクを使えませんでした。Safariの設定でマイクを許可してください。';return;
   }
   const AC=window.AudioContext||window.webkitAudioContext;
   const opt={latencyHint:LAT[lat].v};
   const sr=stream.getAudioTracks()[0].getSettings().sampleRate;
-  if(sr)opt.sampleRate=sr;
+  if(sr&&MODES[mode].sr)opt.sampleRate=sr;
   try{ctx=new AC(opt)}catch(e){ctx=new AC({latencyHint:LAT[lat].v})}
   await ctx.resume();
   ctx.onstatechange=()=>{if(running&&ctx&&ctx.state!=='running'&&ctx.state!=='closed'){$('status').textContent='再開中…';ctx.resume().then(()=>{if(running)$('status').textContent='動作中'}).catch(()=>{})}};
@@ -202,6 +207,8 @@ $('presets').addEventListener('click',e=>{
 for(const k of['vol','low','mid','high'])$(k).addEventListener('input',e=>{s[k]=+e.target.value;cur='';drawPresets();apply()});
 for(const k of['hp','lim'])$(k).addEventListener('change',e=>{s[k]=e.target.checked;cur='';drawPresets();apply()});
 $('ns').addEventListener('change',e=>{s.ns=e.target.checked;cur='';drawPresets();apply();if(running){stop();start()}});
+$('mode').addEventListener('change',e=>{mode=+e.target.value;try{localStorage.setItem('kikoe-mode',mode)}catch(e){}syncUI();if(running){stop();start()}});
+$('mode').addEventListener('input',e=>{$('modeO').textContent=MODES[+e.target.value].n});
 $('lat').addEventListener('change',e=>{lat=+e.target.value;try{localStorage.setItem('kikoe-lat',lat)}catch(e){}syncUI();if(running){stop();start()}});
 $('lat').addEventListener('input',e=>{$('latO').textContent=LAT[+e.target.value].n});
 $('save').addEventListener('click',()=>{
