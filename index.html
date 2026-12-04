@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="きこえ調整">
+<title>きこえ調整</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Zen+Kaku+Gothic+New:wght@500;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: 落ち着いた、やさしい道具 / IDEA: 補聴器のダイヤル / PICTURE: 大きな電源ボタンとレベルメーター
+   COLOUR: 深い藍 + 生成り + 珊瑚色のアクセント / TYPE: Zen Kaku Gothic New / LAYOUT: 片手で操作できる縦一列 */
+:root{color-scheme:light dark;--bg:light-dark(#f6f3ec,#101a26);--card:light-dark(#fff,#18263a);--ink:light-dark(#14202e,#eef1f5);--sub:light-dark(#5b6675,#9fb0c4);--line:light-dark(#e2ddd2,#26364c);--acc:#ff6b4a;--ok:#2fa37a}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Zen Kaku Gothic New",system-ui,sans-serif;overflow-x:clip;-webkit-tap-highlight-color:transparent}
+main{max-width:520px;margin:0 auto;padding:max(env(safe-area-inset-top),16px) 16px max(env(safe-area-inset-bottom),24px)}
+h1{font-size:26px;line-height:1.1;margin:8px 0 4px}
+.lead{color:var(--sub);font-size:14px;margin:0 0 16px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:16px;margin-bottom:14px}
+h2{font-size:17px;margin:0 0 10px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<main>
+<h1>きこえ調整</h1>
+<p class="lead">マイクで拾った周りの音を、聞きやすく整えてイヤホンに流します。</p>
+
+<style>
+.hero{display:grid;grid-template-columns:auto 1fr;gap:16px;align-items:center}
+#power{width:120px;height:120px;border-radius:50%;border:0;background:var(--line);color:var(--ink);font:700 18px inherit;font-family:inherit;cursor:pointer;box-shadow:inset 0 -6px 0 rgba(0,0,0,.12);transition:background .2s}
+#power.on{background:var(--acc);color:#fff}
+#power:focus-visible{outline:3px solid var(--acc);outline-offset:4px}
+.meter{height:14px;background:var(--line);border-radius:7px;overflow:hidden}
+.meter i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--ok),#e8c23a 70%,var(--acc))}
+.status{font-size:14px;color:var(--sub);margin-top:8px}
+.warn{font-size:13px;color:var(--sub);margin:12px 0 0;padding:10px 12px;border-radius:10px;background:light-dark(#fff4ef,#2a2025)}
+</style>
+<section class="card">
+  <div class="hero">
+    <button id="power" aria-pressed="false">開始</button>
+    <div>
+      <div style="font-size:13px;color:var(--sub)">入力レベル</div>
+      <div class="meter"><i id="lvIn"></i></div>
+      <div style="font-size:13px;color:var(--sub);margin-top:10px">出力レベル</div>
+      <div class="meter"><i id="lvOut"></i></div>
+      <div class="status" id="status">停止中</div>
+    </div>
+  </div>
+  <p class="warn">必ずイヤホンをつけてから開始してください（スピーカーだとキーンと鳴ります）。最初は音量を小さめにして、少しずつ上げてください。</p>
+</section>
+
+<style>
+.presets{display:flex;flex-wrap:wrap;gap:8px}
+.presets button,.btn{min-height:44px;padding:8px 14px;border-radius:22px;border:1px solid var(--line);background:transparent;color:var(--ink);font:500 15px inherit;font-family:inherit;cursor:pointer}
+.presets button.sel{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.presets button:focus-visible,.btn:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+</style>
+<section class="card">
+  <h2>場面を選ぶ</h2>
+  <div class="presets" id="presets"></div>
+</section>
+
+<style>
+.row{margin:14px 0}
+.row label{display:flex;justify-content:space-between;font-size:15px}
+.row output{color:var(--sub);white-space:nowrap}
+input[type=range]{width:100%;height:44px;accent-color:var(--acc)}
+.tog{display:flex;align-items:center;justify-content:space-between;min-height:44px;font-size:15px}
+.tog input{width:24px;height:24px;accent-color:var(--acc)}
+.hint{font-size:13px;color:var(--sub);margin:-6px 0 0}
+</style>
+<section class="card">
+  <h2>細かく調整</h2>
+  <div class="row"><label for="vol">音量<output id="volO"></output></label><input type="range" id="vol" min="0" max="400" step="5"></div>
+  <div class="row"><label for="low">低音（こもり・ゴーッという音）<output id="lowO"></output></label><input type="range" id="low" min="-15" max="10" step="1"></div>
+  <div class="row"><label for="mid">中音（人の声）<output id="midO"></output></label><input type="range" id="mid" min="-10" max="15" step="1"></div>
+  <div class="row"><label for="high">高音（子音・はっきり感）<output id="highO"></output></label><input type="range" id="high" min="-10" max="15" step="1"></div>
+  <div class="tog"><span>低い雑音をカット</span><input type="checkbox" id="hp"></div>
+  <p class="hint">エアコンや車の「ゴー」という音を減らします。</p>
+  <div class="tog"><span>ノイズ抑制（iPhone標準）</span><input type="checkbox" id="ns"></div>
+  <p class="hint">切り替えると一度止めて開始し直します。</p>
+  <div class="tog"><span>大きな音を抑える</span><input type="checkbox" id="lim"></div>
+  <p class="hint">急な物音で耳が痛くならないようにします。</p>
+  <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">
+    <button class="btn" id="save">今の設定を「マイ設定」に保存</button>
+  </div>
+</section>
+
+<section class="card" style="font-size:14px;color:var(--sub)">
+  <h2 style="color:var(--ink)">うまく聞こえないとき</h2>
+  <ul style="margin:0;padding-left:1.2em">
+    <li>音が遅れて二重に聞こえる：Bluetoothの仕組み上、少し遅れます。有線イヤホンだと遅れが小さくなります。</li>
+    <li>音がこもる：Bluetoothイヤホンのマイクが使われている可能性があります。高音を上げると改善することがあります。</li>
+    <li>画面を消すと止まる：Webアプリなので、使う間は画面をつけたままにしてください。</li>
+  </ul>
+</section>
+</main>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+const PRESETS={
+  '標準':{vol:100,low:0,mid:0,high:0,hp:false,ns:false,lim:true},
+  '会話':{vol:150,low:-6,mid:8,high:6,hp:true,ns:false,lim:true},
+  'にぎやかな場所':{vol:130,low:-12,mid:9,high:4,hp:true,ns:true,lim:true},
+  'テレビ':{vol:170,low:-3,mid:6,high:8,hp:false,ns:false,lim:true}
+};
+let mine=null;try{mine=JSON.parse(localStorage.getItem('kikoe-mine'))}catch(e){}
+let cur='標準';try{cur=localStorage.getItem('kikoe-cur')||'標準'}catch(e){}
+let s=Object.assign({},PRESETS['標準']);
+try{const last=JSON.parse(localStorage.getItem('kikoe-last'));if(last)s=Object.assign(s,last)}catch(e){}
+
+let ctx,stream,src,hpF,lowF,midF,highF,gain,comp,anIn,anOut,raf,running=false;
+
+function drawPresets(){
+  const names=Object.keys(PRESETS).concat(mine?['マイ設定']:[]);
+  $('presets').innerHTML=names.map(n=>`<button data-n="${n}" class="${n===cur?'sel':''}">${n}</button>`).join('');
+}
+function syncUI(){
+  $('vol').value=s.vol;$('low').value=s.low;$('mid').value=s.mid;$('high').value=s.high;
+  $('hp').checked=s.hp;$('ns').checked=s.ns;$('lim').checked=s.lim;
+  $('volO').textContent=s.vol+'%';
+  for(const k of['low','mid','high'])$(k+'O').textContent=(s[k]>0?'+':'')+s[k]+' dB';
+}
+function persist(){try{localStorage.setItem('kikoe-last',JSON.stringify(s));localStorage.setItem('kikoe-cur',cur)}catch(e){}}
+function apply(){
+  syncUI();persist();
+  if(!ctx)return;
+  const t=ctx.currentTime;
+  gain.gain.setTargetAtTime(s.vol/100,t,0.05);
+  lowF.gain.setTargetAtTime(s.low,t,0.05);
+  midF.gain.setTargetAtTime(s.mid,t,0.05);
+  highF.gain.setTargetAtTime(s.high,t,0.05);
+  hpF.frequency.setTargetAtTime(s.hp?180:20,t,0.05);
+  comp.threshold.setTargetAtTime(s.lim?-18:0,t,0.05);
+  comp.ratio.setTargetAtTime(s.lim?12:1,t,0.05);
+}
+
+async function start(){
+  $('status').textContent='マイクを準備中…';
+  try{
+    stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,autoGainControl:false,noiseSuppression:s.ns}});
+  }catch(e){
+    $('status').textContent='マイクを使えませんでした。Safariの設定でマイクを許可してください。';return;
+  }
+  ctx=new (window.AudioContext||window.webkitAudioContext)({latencyHint:'interactive'});
+  await ctx.resume();
+  src=ctx.createMediaStreamSource(stream);
+  hpF=ctx.createBiquadFilter();hpF.type='highpass';hpF.Q.value=0.7;
+  lowF=ctx.createBiquadFilter();lowF.type='lowshelf';lowF.frequency.value=250;
+  midF=ctx.createBiquadFilter();midF.type='peaking';midF.frequency.value=1500;midF.Q.value=0.8;
+  highF=ctx.createBiquadFilter();highF.type='highshelf';highF.frequency.value=4000;
+  gain=ctx.createGain();
+  comp=ctx.createDynamicsCompressor();comp.knee.value=6;comp.attack.value=0.003;comp.release.value=0.15;
+  anIn=ctx.createAnalyser();anIn.fftSize=512;anOut=ctx.createAnalyser();anOut.fftSize=512;
+  src.connect(anIn);
+  src.connect(hpF);hpF.connect(lowF);lowF.connect(midF);midF.connect(highF);highF.connect(gain);gain.connect(comp);comp.connect(anOut);anOut.connect(ctx.destination);
+  running=true;apply();
+  $('power').classList.add('on');$('power').textContent='停止';$('power').setAttribute('aria-pressed','true');
+  $('status').textContent='動作中';
+  meter();
+}
+function stop(){
+  running=false;cancelAnimationFrame(raf);
+  if(stream)stream.getTracks().forEach(t=>t.stop());
+  if(ctx)ctx.close();
+  ctx=null;stream=null;
+  $('power').classList.remove('on');$('power').textContent='開始';$('power').setAttribute('aria-pressed','false');
+  $('status').textContent='停止中';$('lvIn').style.width='0';$('lvOut').style.width='0';
+}
+const buf=new Float32Array(512);
+function level(an){an.getFloatTimeDomainData(buf);let m=0;for(const v of buf)m=Math.max(m,Math.abs(v));return Math.min(100,Math.max(0,(20*Math.log10(m+1e-6)+60)/60*100))}
+function meter(){
+  if(!running)return;
+  $('lvIn').style.width=level(anIn)+'%';$('lvOut').style.width=level(anOut)+'%';
+  raf=requestAnimationFrame(meter);
+}
+
+$('power').addEventListener('click',()=>running?stop():start());
+$('presets').addEventListener('click',e=>{
+  const n=e.target.dataset&&e.target.dataset.n;if(!n)return;
+  const nsBefore=s.ns;
+  cur=n;s=Object.assign({},n==='マイ設定'?mine:PRESETS[n]);
+  drawPresets();apply();
+  if(running&&nsBefore!==s.ns){stop();start()}
+});
+for(const k of['vol','low','mid','high'])$(k).addEventListener('input',e=>{s[k]=+e.target.value;cur='';drawPresets();apply()});
+for(const k of['hp','lim'])$(k).addEventListener('change',e=>{s[k]=e.target.checked;cur='';drawPresets();apply()});
+$('ns').addEventListener('change',e=>{s.ns=e.target.checked;cur='';drawPresets();apply();if(running){stop();start()}});
+$('save').addEventListener('click',()=>{
+  mine=Object.assign({},s);cur='マイ設定';
+  try{localStorage.setItem('kikoe-mine',JSON.stringify(mine))}catch(e){}
+  drawPresets();persist();$('save').textContent='保存しました';setTimeout(()=>$('save').textContent='今の設定を「マイ設定」に保存',1500);
+});
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&running)$('status').textContent='画面が消えると止まることがあります'});
+
+drawPresets();syncUI();
+}
+</script>
+</body>
+</html>
