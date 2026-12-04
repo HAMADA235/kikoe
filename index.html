@@ -84,6 +84,8 @@ input[type=range]{width:100%;height:44px;accent-color:var(--acc)}
   <p class="hint">切り替えると一度止めて開始し直します。</p>
   <div class="tog"><span>大きな音を抑える</span><input type="checkbox" id="lim"></div>
   <p class="hint">急な物音で耳が痛くならないようにします。</p>
+  <div class="row"><label for="lat">途切れにくさ<output id="latO"></output></label><input type="range" id="lat" min="0" max="2" step="1"></div>
+  <p class="hint">音が途切れるときは「安定」側へ。少し遅れが増えますが、途切れにくくなります。変えると自動で開始し直します。</p>
   <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">
     <button class="btn" id="save">今の設定を「マイ設定」に保存</button>
   </div>
@@ -113,6 +115,8 @@ let cur='標準';try{cur=localStorage.getItem('kikoe-cur')||'標準'}catch(e){}
 let s=Object.assign({},PRESETS['標準']);
 try{const last=JSON.parse(localStorage.getItem('kikoe-last'));if(last)s=Object.assign(s,last)}catch(e){}
 
+const LAT=[{n:'低遅延',v:'interactive'},{n:'ふつう',v:0.08},{n:'安定',v:'playback'}];
+let lat=2;try{const v=localStorage.getItem('kikoe-lat');if(v!==null)lat=+v}catch(e){}
 let ctx,stream,src,hpF,lowF,midF,highF,gain,comp,anIn,anOut,raf,running=false;
 
 function drawPresets(){
@@ -122,6 +126,7 @@ function drawPresets(){
 function syncUI(){
   $('vol').value=s.vol;$('low').value=s.low;$('mid').value=s.mid;$('high').value=s.high;
   $('hp').checked=s.hp;$('ns').checked=s.ns;$('lim').checked=s.lim;
+  $('lat').value=lat;$('latO').textContent=LAT[lat].n;
   $('volO').textContent=s.vol+'%';
   for(const k of['low','mid','high'])$(k+'O').textContent=(s[k]>0?'+':'')+s[k]+' dB';
 }
@@ -146,8 +151,14 @@ async function start(){
   }catch(e){
     $('status').textContent='マイクを使えませんでした。Safariの設定でマイクを許可してください。';return;
   }
-  ctx=new (window.AudioContext||window.webkitAudioContext)({latencyHint:'interactive'});
+  const AC=window.AudioContext||window.webkitAudioContext;
+  const opt={latencyHint:LAT[lat].v};
+  const sr=stream.getAudioTracks()[0].getSettings().sampleRate;
+  if(sr)opt.sampleRate=sr;
+  try{ctx=new AC(opt)}catch(e){ctx=new AC({latencyHint:LAT[lat].v})}
   await ctx.resume();
+  ctx.onstatechange=()=>{if(running&&ctx&&ctx.state!=='running'&&ctx.state!=='closed'){$('status').textContent='再開中…';ctx.resume().then(()=>{if(running)$('status').textContent='動作中'}).catch(()=>{})}};
+  stream.getAudioTracks()[0].onended=()=>{if(running){stop();$('status').textContent='マイクが切れました。もう一度「開始」を押してください。'}};
   src=ctx.createMediaStreamSource(stream);
   hpF=ctx.createBiquadFilter();hpF.type='highpass';hpF.Q.value=0.7;
   lowF=ctx.createBiquadFilter();lowF.type='lowshelf';lowF.frequency.value=250;
@@ -166,16 +177,17 @@ async function start(){
 function stop(){
   running=false;cancelAnimationFrame(raf);
   if(stream)stream.getTracks().forEach(t=>t.stop());
-  if(ctx)ctx.close();
+  if(ctx){ctx.onstatechange=null;ctx.close()}
   ctx=null;stream=null;
   $('power').classList.remove('on');$('power').textContent='開始';$('power').setAttribute('aria-pressed','false');
   $('status').textContent='停止中';$('lvIn').style.width='0';$('lvOut').style.width='0';
 }
 const buf=new Float32Array(512);
 function level(an){an.getFloatTimeDomainData(buf);let m=0;for(const v of buf)m=Math.max(m,Math.abs(v));return Math.min(100,Math.max(0,(20*Math.log10(m+1e-6)+60)/60*100))}
-function meter(){
+let mt=0;
+function meter(t){
   if(!running)return;
-  $('lvIn').style.width=level(anIn)+'%';$('lvOut').style.width=level(anOut)+'%';
+  if(!t||t-mt>100){mt=t||0;$('lvIn').style.width=level(anIn)+'%';$('lvOut').style.width=level(anOut)+'%'}
   raf=requestAnimationFrame(meter);
 }
 
@@ -190,6 +202,8 @@ $('presets').addEventListener('click',e=>{
 for(const k of['vol','low','mid','high'])$(k).addEventListener('input',e=>{s[k]=+e.target.value;cur='';drawPresets();apply()});
 for(const k of['hp','lim'])$(k).addEventListener('change',e=>{s[k]=e.target.checked;cur='';drawPresets();apply()});
 $('ns').addEventListener('change',e=>{s.ns=e.target.checked;cur='';drawPresets();apply();if(running){stop();start()}});
+$('lat').addEventListener('change',e=>{lat=+e.target.value;try{localStorage.setItem('kikoe-lat',lat)}catch(e){}syncUI();if(running){stop();start()}});
+$('lat').addEventListener('input',e=>{$('latO').textContent=LAT[+e.target.value].n});
 $('save').addEventListener('click',()=>{
   mine=Object.assign({},s);cur='マイ設定';
   try{localStorage.setItem('kikoe-mine',JSON.stringify(mine))}catch(e){}
